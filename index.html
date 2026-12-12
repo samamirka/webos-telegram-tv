@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <meta name="theme-color" content="#070b12" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Telegram TV</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #070b12;
+        color: #eaf1fb;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+      }
+      #boot {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 28px;
+        background: radial-gradient(1200px 700px at 50% 35%, #12233a 0%, #070b12 70%);
+        z-index: 9999;
+        transition: opacity 0.25s ease;
+      }
+      #boot.gone {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .boot-plane {
+        width: 132px;
+        height: 132px;
+        border-radius: 34px;
+        background: linear-gradient(145deg, #35b6f2, #1a86c9);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 20px 70px rgba(45, 160, 230, 0.35);
+      }
+      .boot-plane svg {
+        width: 78px;
+        height: 78px;
+      }
+      .boot-title {
+        font-size: 38px;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+      }
+      .boot-sub {
+        font-size: 22px;
+        color: #8ea4bf;
+      }
+      .boot-error {
+        display: none;
+        max-width: 900px;
+        padding: 28px 36px;
+        border-radius: 18px;
+        background: rgba(255, 92, 108, 0.12);
+        border: 1px solid rgba(255, 92, 108, 0.45);
+        color: #ffd8dd;
+        font-size: 22px;
+        line-height: 1.5;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="boot">
+      <div class="boot-plane" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none">
+          <path
+            d="M21.2 4.3 2.9 11.2c-.9.3-.9 1.5 0 1.8l4.7 1.6 1.8 5.7c.2.8 1.2 1 1.8.4l2.6-2.5 4.9 3.6c.7.5 1.7.1 1.9-.7l3.1-15c.2-1-.7-1.9-1.5-1.8Z"
+            fill="#ffffff"
+          />
+        </svg>
+      </div>
+      <div class="boot-title">Telegram для webOS</div>
+      <div class="boot-sub" id="boot-sub">Запуск…</div>
+      <div class="boot-error" id="boot-error"></div>
+    </div>
+    <div id="app"></div>
+    <script>
+      // Fatal error surface: on TV there is no devtools, a black screen is useless.
+      window.addEventListener('error', function (e) {
+        var box = document.getElementById('boot-error');
+        var sub = document.getElementById('boot-sub');
+        if (!box) return;
+        box.style.display = 'block';
+        box.textContent = 'Ошибка: ' + (e.message || e.error || 'неизвестная') + '\n' + (e.filename || '');
+        if (sub) sub.textContent = 'Приложение не смогло запуститься';
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        var box = document.getElementById('boot-error');
+        var sub = document.getElementById('boot-sub');
+        if (!box || !e.reason) return;
+        box.style.display = 'block';
+        box.textContent = 'Ошибка: ' + (e.reason.message || e.reason);
+        if (sub) sub.textContent = 'Приложение не смогло запуститься';
+      });
+    </script>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "name": "webos-telegram-tv",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Autonomous Telegram client for LG webOS TVs (10-foot UI, remote control, MTProto)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run icons && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "icons": "node scripts/make-icons.mjs",
+    "package:ipk": "npm run build && ares-package dist",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.5.0",
+    "buffer": "^6.0.3",
+    "events": "^3.3.0",
+    "qrcode": "^1.5.4",
+    "telegram": "^2.26.22"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "@types/qrcode": "^1.5.5",
+    "@vitejs/plugin-legacy": "^8.0.0",
+    "terser": "^5.37.0",
+    "typescript": "^5.7.3",
+    "vite": "^8.4.2"
+  }
+}

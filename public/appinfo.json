@@ -1,0 +1,14 @@
+{
+  "id": "ru.local.webos.telegramtv",
+  "version": "1.0.0",
+  "vendor": "Local",
+  "type": "web",
+  "main": "index.html",
+  "title": "Telegram TV",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "resolution": "1920x1080",
+  "bgColor": "#070b12",
+  "disableBackHistoryAPI": true,
+  "requiredACG": []
+}
