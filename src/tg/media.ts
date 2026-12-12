@@ -111,6 +111,14 @@ class MediaCache {
     return url;
   }
 
+  delete(key: string): void {
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    URL.revokeObjectURL(entry.url);
+    this.total -= entry.bytes;
+    this.entries.delete(key);
+  }
+
   clear(): void {
     for (const entry of this.entries.values()) URL.revokeObjectURL(entry.url);
     this.entries.clear();
@@ -169,6 +177,30 @@ export async function loadAvatar(
       return null;
     }
   });
+}
+
+const ownProfileAvatarKey = 'avatar:own-profile';
+
+/** Cached full-size profile photo for the signed-in account. */
+export async function loadOwnProfileAvatar(client: TelegramClient, user: Api.User): Promise<string | null> {
+  const cached = mediaCache.get(ownProfileAvatarKey);
+  if (cached) return cached;
+  return thumbnailLimiter(async () => {
+    const again = mediaCache.get(ownProfileAvatarKey);
+    if (again) return again;
+    try {
+      const buffer = await client.downloadProfilePhoto(user, { isBig: true });
+      const bytes = asBytes(buffer);
+      if (!bytes || bytes.byteLength < 32) return null;
+      return mediaCache.put(ownProfileAvatarKey, new Blob([asBlobPart(bytes)], { type: sniffImageMime(bytes) }));
+    } catch {
+      return null;
+    }
+  });
+}
+
+export function invalidateOwnProfileAvatar(): void {
+  mediaCache.delete(ownProfileAvatarKey);
 }
 
 export async function loadMessageThumb(

@@ -115,6 +115,40 @@ export class App {
     const focusable = target?.closest<HTMLElement>('[data-focusable="true"]');
     if (focusable && this.focus.scope?.contains(focusable)) this.focus.focus(focusable);
   };
+  private swipeStart: { x: number; y: number; target: EventTarget | null } | null = null;
+  private wheelSwipe = 0;
+  private wheelSwipeTimer = 0;
+  private lastWheelSwipeAt = 0;
+  private readonly onPointerDownBound = (event: PointerEvent): void => {
+    if (event.pointerType !== 'touch' || !event.isPrimary || event.button !== 0) return;
+    this.swipeStart = { x: event.clientX, y: event.clientY, target: event.target };
+  };
+  private readonly onPointerUpBound = (event: PointerEvent): void => {
+    const start = this.swipeStart;
+    this.swipeStart = null;
+    if (!start || event.pointerType !== 'touch') return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (Math.abs(dx) < 85 || Math.abs(dx) < Math.abs(dy) * 1.35) return;
+    const target = start.target instanceof Element ? start.target : null;
+    if (target?.closest('input, textarea, button, [contenteditable="true"], video')) return;
+    this.dispatchSwipe(dx > 0 ? 'right' : 'left');
+  };
+  private readonly onWheelBound = (event: WheelEvent): void => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target?.closest('.chat-pane') || Math.abs(event.deltaX) < Math.abs(event.deltaY) * 1.25) return;
+    if (Date.now() - this.lastWheelSwipeAt < 550) return;
+    this.wheelSwipe += event.deltaX;
+    window.clearTimeout(this.wheelSwipeTimer);
+    this.wheelSwipeTimer = window.setTimeout(() => { this.wheelSwipe = 0; }, 180);
+    if (Math.abs(this.wheelSwipe) < 70) return;
+    const direction = this.wheelSwipe < 0 ? 'right' : 'left';
+    this.wheelSwipe = 0;
+    if (this.dispatchSwipe(direction)) {
+      this.lastWheelSwipeAt = Date.now();
+      event.preventDefault();
+    }
+  };
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -122,6 +156,10 @@ export class App {
     this.toast = new Toaster(this.root);
     window.addEventListener('keydown', this.onKeyDownBound, true);
     this.root.addEventListener('pointermove', this.onPointerMoveBound);
+    this.root.addEventListener('pointerdown', this.onPointerDownBound);
+    this.root.addEventListener('pointerup', this.onPointerUpBound);
+    this.root.addEventListener('pointercancel', () => { this.swipeStart = null; });
+    this.root.addEventListener('wheel', this.onWheelBound, { passive: false });
   }
 
   /** Boots the app: setup -> connect -> login/main. */
@@ -473,6 +511,16 @@ export class App {
     if (isEnter(event)) return;
   }
 
+  private dispatchSwipe(direction: 'left' | 'right'): boolean {
+    const overlay = this.overlays[this.overlays.length - 1];
+    if (overlay) {
+      if (direction !== 'right') return false;
+      overlay.onBack();
+      return true;
+    }
+    return this.screen?.onSwipe?.(direction) ?? false;
+  }
+
   showToast(message: string, kind: ToastKind = 'info'): void {
     this.toast.show(message, kind);
   }
@@ -481,7 +529,7 @@ export class App {
   showAbout(): void {
     new Modal(this, {
       title: 'Telegram TV для webOS',
-      text: 'Автономный клиент Telegram, работающий напрямую по MTProto. Версия 1.0.0.',
+      text: 'Автономный клиент Telegram, работающий напрямую по MTProto. Версия 1.0.4.',
       buttons: [{ label: 'Закрыть', primary: true }],
       dismissible: true,
     }).open();

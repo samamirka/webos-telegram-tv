@@ -15,6 +15,7 @@ export interface ModalButton {
 
 export interface ModalOptions {
   title: string;
+  className?: string;
   text?: string;
   content?: Node;
   buttons?: ModalButton[];
@@ -37,7 +38,7 @@ export class Modal implements Overlay {
 
     const card = h(
       'div',
-      { class: `modal-card${options.wide ? ' wide' : ''}`, role: 'dialog' },
+      { class: `modal-card${options.wide ? ' wide' : ''}${options.className ? ` ${options.className}` : ''}`, role: 'dialog' },
       h('div', { class: 'modal-title', text: options.title }),
       options.text ? h('div', { class: 'modal-text', text: options.text }) : null,
       options.content ?? null,

@@ -8,7 +8,7 @@
 export const DEFAULT_API_ID = 0;
 export const DEFAULT_API_HASH = '';
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.0.4';
 
 /** Hard memory guard for video downloads (a TV has ~1.5-2 GB RAM total). */
 export const MAX_VIDEO_BYTES = 260 * 1024 * 1024;

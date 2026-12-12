@@ -1,6 +1,6 @@
 {
   "id": "ru.local.webos.telegramtv",
-  "version": "1.0.0",
+  "version": "1.0.4",
   "vendor": "Local",
   "type": "web",
   "main": "index.html",

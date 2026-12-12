@@ -14,8 +14,8 @@ import {
   initials,
   renderRichText,
 } from '../core/format';
-import { loadDialogs, loadDialogFolders, loadForumTopics, loadMessages, loadMessagesBefore, markDialogRead, sendReaction, sendText, filterDialogs, filterDialogsByFolder } from '../tg/data';
-import { loadAvatar, loadMessageThumb } from '../tg/media';
+import { loadDialogs, loadForumTopics, loadMessages, loadMessagesBefore, markDialogRead, sendReaction, sendText, filterDialogs } from '../tg/data';
+import { invalidateOwnProfileAvatar, loadAvatar, loadMessageThumb, loadOwnProfileAvatar } from '../tg/media';
 import {
   dialogSubtitle,
   entityTitle,
@@ -23,7 +23,6 @@ import {
   messagePreview,
   peerKeyFromPeer,
   toTvMessage,
-  type TvFolder,
   type TvForumTopic,
   type TvDialog,
   type TvMessage,
@@ -33,15 +32,6 @@ import { Modal, showInfoModal } from './modal';
 import { PhotoViewer, VideoPlayer } from './player';
 import type { App } from '../app';
 import type { Screen } from './types';
-
-type TabId = 'all' | 'channels' | 'users' | 'favorites' | `folder-${number}`;
-
-const TABS: Array<{ id: TabId; label: string; icon: string }> = [
-  { id: 'all', label: 'Все чаты', icon: icons.chats },
-  { id: 'channels', label: 'Каналы', icon: icons.channel },
-  { id: 'users', label: 'Личные', icon: icons.users },
-  { id: 'favorites', label: 'Избранное', icon: icons.star },
-];
 
 const QUICK_REPLIES = [
   'Здравствуйте!',
@@ -69,20 +59,14 @@ export class MainScreen implements Screen {
   private readonly searchInput: HTMLInputElement;
   private readonly accountChip: HTMLButtonElement;
   private readonly accountLabel: HTMLElement;
-  private readonly tabs = new Map<TabId, HTMLButtonElement>();
-  private readonly folderTabsEl: HTMLElement;
   private readonly quickDock: HTMLElement;
-  private readonly quickDockFolderList: HTMLElement;
   private readonly chatPane: HTMLElement;
   private chatTitleEl: HTMLElement | null = null;
   private composerEl: HTMLElement | null = null;
   private readonly newMessageEvent = new NewMessage({});
 
   private dialogs: TvDialog[] = [];
-  private dialogsLoaded = false;
-  private folders: TvFolder[] = [];
   private rows = new Map<string, HTMLElement>();
-  private tab: TabId = 'all';
   private query = '';
   private current: TvDialog | null = null;
   private currentTopic: TvForumTopic | null = null;
@@ -182,29 +166,7 @@ export class MainScreen implements Screen {
       }
     });
 
-    const tabsEl = h('div', { class: 'tabs', attrs: { role: 'tablist' } });
-    this.folderTabsEl = h('div', { class: 'tabs folder-tabs', attrs: { role: 'tablist' } });
-    for (const spec of TABS) {
-      const tabBtn = focusable(
-        h(
-          'button',
-          {
-            class: 'tab',
-            type: 'button',
-            role: 'tab',
-            title: spec.label,
-            on: { click: () => this.setTab(spec.id) },
-          },
-          h('span', { class: 'icon tab-icon', html: spec.icon }),
-          h('span', { class: 'tab-label', text: spec.label }),
-        ),
-      );
-      this.tabs.set(spec.id, tabBtn);
-      tabsEl.appendChild(tabBtn);
-    }
-
     this.list = h('div', { class: 'dialog-list', attrs: { role: 'list' } });
-    this.quickDockFolderList = h('div', { class: 'quick-dock-folders' });
     this.quickDock = this.createQuickDock();
 
     const sidebar = h(
@@ -234,8 +196,6 @@ export class MainScreen implements Screen {
         h('div', { class: 'sidebar-account-actions' }, this.accountChip, settingsButton),
       ),
       h('div', { class: 'search-row' }, this.searchInput, searchKeyboard),
-      tabsEl,
-      this.folderTabsEl,
       this.list,
     );
 
@@ -243,13 +203,11 @@ export class MainScreen implements Screen {
     this.el = h('section', { class: `screen main-screen${this.preferences.quickBar ? ' has-quick-dock' : ''}` }, sidebar, this.chatPane, this.quickDock);
     this.quickDock.hidden = !this.preferences.quickBar;
 
-    this.setTab('all', false);
     this.renderWelcome();
     this.renderListLoading();
 
     this.client.addEventHandler(this.onNewMessage, this.newMessageEvent);
     void this.reloadDialogs();
-    void this.loadFolders();
     void this.loadMe();
   }
 
@@ -277,113 +235,47 @@ export class MainScreen implements Screen {
     return true;
   }
 
+  onSwipe(direction: 'left' | 'right'): boolean {
+    if (!this.current) return false;
+    if (direction === 'right') {
+      this.closeChat();
+      return true;
+    }
+    return this.openAdjacentChat(1);
+  }
+
   // ------------------------------------------------------------------ list
-
-  private setTab(tab: TabId, refocus = true): void {
-    const wasFolder = this.tab.startsWith('folder-');
-    this.tab = tab;
-    if (tab.startsWith('folder-')) return;
-    for (const [id, el] of this.tabs) el.classList.toggle('active', id === tab);
-    for (const el of this.folderTabsEl.querySelectorAll('.tab')) el.classList.remove('active');
-    if (wasFolder) void this.reloadDialogs();
-    this.renderList();
-    if (refocus) {
-      const active = this.tabs.get(tab);
-      if (active) this.app.focus.focus(active);
-    }
-  }
-
-  private async loadFolders(): Promise<void> {
-    try {
-      this.folders = await loadDialogFolders(this.client);
-      clear(this.folderTabsEl);
-      this.folderTabsEl.hidden = this.folders.length === 0;
-      for (const folder of this.folders) {
-        const id = `folder-${folder.id}` as TabId;
-        const tab = focusable(
-          h(
-            'button',
-            {
-              class: `tab folder-tab${this.tab === id ? ' active' : ''}`,
-              type: 'button',
-              role: 'tab',
-              title: folder.title,
-              on: { click: () => void this.openFolder(folder) },
-            },
-            h('span', { class: 'icon tab-icon', text: folder.emoticon || '▰' }),
-            h('span', { class: 'tab-label', text: folder.title }),
-          ),
-        );
-        this.tabs.set(id, tab);
-        this.folderTabsEl.appendChild(tab);
-      }
-      this.renderQuickDockFolders();
-    } catch (error) {
-      console.warn('[Telegram TV] Could not load folders:', error);
-    }
-  }
-
-  private async openFolder(folder: TvFolder): Promise<void> {
-    this.tab = `folder-${folder.id}`;
-    for (const [id, el] of this.tabs) el.classList.toggle('active', id === this.tab);
-    if (!this.dialogsLoaded) this.renderListLoading();
-    await this.reloadDialogs();
-  }
 
   private createQuickDock(): HTMLElement {
     const dock = h('nav', { class: 'quick-dock', attrs: { 'aria-label': 'Быстрый доступ' } });
     const appButton = focusable(h('button', {
       class: 'dock-item dock-app', type: 'button', title: 'Telegram TV — все чаты',
       attrs: { 'aria-label': 'Telegram TV — все чаты' },
-      on: { click: () => this.activateQuickTab('all') },
+      on: { click: () => this.showAllChats() },
     }, h('span', { class: 'icon', html: icons.plane })));
     dock.append(appButton);
-    for (const spec of TABS) {
-      dock.append(focusable(h('button', {
-        class: 'dock-item', type: 'button', title: spec.label,
-        attrs: { 'aria-label': spec.label },
-        on: { click: () => this.activateQuickTab(spec.id as Exclude<TabId, `folder-${number}`>) },
-      }, h('span', { class: 'icon', html: spec.icon }))));
-    }
+    dock.append(focusable(h('button', {
+      class: 'dock-item dock-profile', type: 'button', title: 'Профиль',
+      attrs: { 'aria-label': 'Профиль' },
+      on: { click: () => void this.openAccount() },
+    }, h('span', { class: 'icon', html: icons.user }))));
     dock.append(focusable(h('button', {
       class: 'dock-item dock-settings', type: 'button', title: 'Настройки',
       attrs: { 'aria-label': 'Настройки' },
       on: { click: () => this.openSettings() },
     }, h('span', { class: 'settings-gear', text: '⚙' }))));
-    dock.append(h('span', { class: 'quick-dock-separator', attrs: { 'aria-hidden': 'true' } }), this.quickDockFolderList);
     return dock;
   }
 
-  private renderQuickDockFolders(): void {
-    clear(this.quickDockFolderList);
-    for (const folder of this.folders) {
-      const label = `Папка: ${folder.title}`;
-      this.quickDockFolderList.append(focusable(h('button', {
-        class: 'dock-item dock-folder', type: 'button', title: label,
-        attrs: { 'aria-label': label },
-        on: { click: () => this.activateQuickFolder(folder) },
-      }, h('span', { class: 'dock-folder-icon', text: folder.emoticon || '▰' }))));
-    }
-  }
-
-  private activateQuickTab(tab: Exclude<TabId, `folder-${number}`>): void {
+  private showAllChats(): void {
     this.searchInput.value = '';
     this.query = '';
     if (this.current) {
       this.currentTopic = null;
       this.closeChat();
     }
-    this.setTab(tab);
-  }
-
-  private activateQuickFolder(folder: TvFolder): void {
-    this.searchInput.value = '';
-    this.query = '';
-    if (this.current) {
-      this.currentTopic = null;
-      this.closeChat();
-    }
-    void this.openFolder(folder);
+    this.renderList();
+    this.focusFirstDialog();
   }
 
   private renderListLoading(): void {
@@ -418,10 +310,7 @@ export class MainScreen implements Screen {
     try {
       const dialogs = await loadDialogs(this.client);
       if (token !== this.dialogsToken) return;
-      this.dialogsLoaded = true;
-      const folderId = this.tab.startsWith('folder-') ? Number(this.tab.slice(7)) : undefined;
-      const folder = folderId === undefined ? undefined : this.folders.find((item) => item.id === folderId);
-      this.dialogs = folder ? filterDialogsByFolder(dialogs, folder) : dialogs;
+      this.dialogs = dialogs;
       this.sortDialogs();
       if (this.current) {
         const fresh = this.dialogs.find((dialog) => dialog.key === this.current?.key);
@@ -469,8 +358,7 @@ export class MainScreen implements Screen {
     clear(this.list);
     this.rows.clear();
 
-    const filterTab = this.tab.startsWith('folder-') ? 'all' : this.tab;
-    const filtered = filterDialogs(this.dialogs, filterTab, this.query);
+    const filtered = filterDialogs(this.dialogs, 'all', this.query);
     if (!filtered.length) {
       const text =
         this.query.trim().length > 0
@@ -499,6 +387,18 @@ export class MainScreen implements Screen {
         (this.rows.values().next().value as HTMLElement | undefined);
       if (target) this.app.focus.focus(target);
     }
+  }
+
+  private openAdjacentChat(step: -1 | 1): boolean {
+    const keys = [...this.rows.keys()];
+    const index = this.current ? keys.indexOf(this.current.key) : -1;
+    const next = keys[index + step];
+    const dialog = next ? this.dialogs.find((item) => item.key === next) : undefined;
+    if (!dialog) return false;
+    const row = this.rows.get(dialog.key);
+    if (row) this.app.focus.focus(row);
+    void this.openDialog(dialog);
+    return true;
   }
 
   private createDialogRow(dialog: TvDialog): HTMLElement {
@@ -1549,60 +1449,248 @@ export class MainScreen implements Screen {
     if (!this.me) await this.loadMe();
     const me = this.me;
     const title = me ? entityTitle(me) : 'Мой аккаунт';
-    const username = me?.username ? `@${me.username}` : 'Без имени пользователя';
-    const phone = me?.phone ? `+${me.phone}` : '';
-
+    let about = '';
+    let birthday: Api.TypeBirthday | null = null;
+    if (me) {
+      try {
+        const full = await this.client.invoke(new Api.users.GetFullUser({ id: me }));
+        if (full instanceof Api.users.UserFull && full.fullUser instanceof Api.UserFull) {
+          about = full.fullUser.about ?? '';
+          birthday = full.fullUser.birthday ?? null;
+        }
+      } catch {
+        /* Name, phone, and username remain available if the full profile is private. */
+      }
+    }
+    const birth = birthday instanceof Api.Birthday
+      ? `${birthday.day} ${['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'][birthday.month - 1] ?? ''}${birthday.year ? ` ${birthday.year}` : ''}`.trim()
+      : '';
+    const initialsText = initials(title);
+    const avatar = h('div', { class: 'profile-avatar', text: initialsText });
+    const status = h('div', {
+      class: `profile-status${me?.status instanceof Api.UserStatusOnline ? ' online' : ''}`,
+      text: me?.status instanceof Api.UserStatusOnline ? 'в сети' : 'профиль Telegram',
+    });
+    const photoInput = h('input', {
+      type: 'file',
+      attrs: { accept: 'image/jpeg,image/png,image/webp', 'aria-label': 'Выбрать фото профиля', hidden: true },
+    });
+    const photoButton = button('Фото', {
+      class: 'profile-action',
+      icon: icons.photo,
+      onClick: () => photoInput.click(),
+    });
+    const editButton = button('Изменить', {
+      class: 'profile-action',
+    });
+    const storyButton = button('История', {
+      class: 'profile-action profile-action-muted',
+    });
+    storyButton.disabled = true;
+    storyButton.title = 'Создание историй пока не поддерживается';
+    storyButton.setAttribute('aria-label', 'Истории: пока недоступно');
+    const fields = h(
+      'div',
+      { class: 'profile-fields' },
+      me?.phone ? this.profileField(`+${me.phone}`, 'Мобильный') : null,
+      about ? this.profileField(about, 'О себе') : null,
+      this.profileField(me?.username ? `@${me.username}` : 'Добавить имя пользователя', 'Имя пользователя'),
+      birth ? this.profileField(birth, 'День рождения') : null,
+    );
+    const stories = h(
+      'div',
+      { class: 'profile-stories' },
+      h('span', { class: 'profile-stories-icon', text: '◌' }),
+      h('span', { text: 'Истории появятся здесь' }),
+    );
     const content = h(
       'div',
-      { class: 'account-info' },
-      h(
-        'div',
-        { class: 'account-line' },
-        h('span', { class: 'account-key', text: 'Имя' }),
-        h('span', { class: 'account-value', text: title }),
-      ),
-      h(
-        'div',
-        { class: 'account-line' },
-        h('span', { class: 'account-key', text: 'Профиль' }),
-        h('span', { class: 'account-value', text: username }),
-      ),
-      phone
-        ? h(
-            'div',
-            { class: 'account-line' },
-            h('span', { class: 'account-key', text: 'Телефон' }),
-            h('span', { class: 'account-value', text: phone }),
-          )
-        : null,
-      h('div', {
-        class: 'account-note',
-        text: 'Данные хранятся только на этом телевизоре. Сессию можно завершить в любой момент.',
-      }),
+      { class: 'profile-content' },
+      h('div', { class: 'profile-hero' }, avatar, h('div', { class: 'profile-name', text: title }), status),
+      h('div', { class: 'profile-actions' }, photoButton, storyButton, editButton),
+      fields,
+      stories,
+      photoInput,
     );
-
-    new Modal(this.app, {
-      title: 'Мой аккаунт',
+    const profileModal = new Modal(this.app, {
+      title: '',
+      className: 'profile-modal',
       content,
       buttons: [
-        {
-          label: 'Обновить чаты',
-          primary: true,
-          onClick: () => void this.reloadDialogs(),
-        },
-        {
-          label: 'О приложении',
-          onClick: () => this.app.showAbout(),
-        },
-        {
-          label: 'Выйти из аккаунта',
-          danger: true,
-          onClick: () => this.app.logout(),
-        },
-        { label: 'Закрыть' },
+        { label: 'Выйти из аккаунта', danger: true, onClick: () => this.app.logout() },
+        { label: 'Закрыть', primary: true },
       ],
       dismissible: true,
-    }).open();
+    });
+    photoInput.addEventListener('change', () => {
+      const file = photoInput.files?.[0];
+      if (file) void this.uploadProfilePhoto(file, profileModal);
+    });
+    editButton.addEventListener('click', () => {
+      this.openProfileEditor(me, about, birthday, profileModal);
+    });
+    profileModal.open();
+    if (me) {
+      void loadOwnProfileAvatar(this.client, me).then((url) => {
+        if (!url || !avatar.isConnected) return;
+        avatar.textContent = '';
+        const img = h('img', { class: 'profile-avatar-image', attrs: { alt: 'Фото профиля' } });
+        img.src = url;
+        avatar.appendChild(img);
+      });
+    }
+  }
+
+  private profileField(value: string, label: string): HTMLElement {
+    return h(
+      'div',
+      { class: 'profile-field' },
+      h('div', { class: 'profile-field-value', text: value }),
+      h('div', { class: 'profile-field-label', text: label }),
+    );
+  }
+
+  private openProfileEditor(
+    me: Api.User | null,
+    about: string,
+    birthday: Api.TypeBirthday | null,
+    profileModal: Modal,
+  ): void {
+    const birth = birthday instanceof Api.Birthday
+      ? `${birthday.year ?? ''}-${String(birthday.month).padStart(2, '0')}-${String(birthday.day).padStart(2, '0')}`
+      : '';
+    const makeField = (label: string, value: string, placeholder: string, type = 'text', maxLength?: number) => {
+      const input = h('input', {
+        class: 'text-input profile-edit-input',
+        type,
+        value,
+        placeholder,
+        maxLength,
+        attrs: { 'data-focusable': 'true', autocomplete: 'off', spellcheck: 'false' },
+      });
+      const keyboard = button('', {
+        class: 'icon-btn profile-keyboard',
+        icon: icons.keyboard,
+        onClick: () => this.app.openVirtualKeyboard(input, { title: label }),
+      });
+      return h(
+        'label',
+        { class: 'profile-edit-field' },
+        h('span', { class: 'profile-edit-label', text: label }),
+        h('div', { class: 'profile-edit-control' }, input, keyboard),
+      );
+    };
+    const form = h(
+      'div',
+      { class: 'profile-edit-form' },
+      makeField('Имя', me?.firstName ?? '', 'Имя', 'text', 64),
+      makeField('Фамилия', me?.lastName ?? '', 'Фамилия', 'text', 64),
+      makeField('О себе', about, 'Коротко о себе', 'text', 70),
+      makeField('Имя пользователя', me?.username ?? '', 'username без @', 'text', 32),
+      makeField('День рождения', birth, 'ГГГГ-ММ-ДД (можно без года)', 'text', 10),
+      h('div', { class: 'profile-edit-hint', text: 'Изменения сохранятся в профиле Telegram.' }),
+    );
+    const inputs = form.querySelectorAll<HTMLInputElement>('input');
+    let saving = false;
+    const editor = new Modal(this.app, {
+      title: 'Изменить профиль',
+      content: form,
+      buttons: [
+        {
+          label: 'Сохранить',
+          primary: true,
+          keepOpen: true,
+          onClick: () => {
+            if (saving) return;
+            saving = true;
+            void this.saveProfile(inputs, editor, profileModal).finally(() => { saving = false; });
+          },
+        },
+        { label: 'Отмена' },
+      ],
+      dismissible: true,
+    });
+    editor.open();
+  }
+
+  private async saveProfile(inputs: NodeListOf<HTMLInputElement>, editor: Modal, profileModal: Modal): Promise<void> {
+    const [firstName, lastName, about, usernameInput, birthdayInput] = [...inputs].map((input) => input.value.trim());
+    const username = (usernameInput ?? '').replace(/^@/, '');
+    const birth = birthdayInput ?? '';
+    if (!firstName) {
+      this.app.showToast('Имя не может быть пустым.', 'error');
+      return;
+    }
+    if (username && !/^[a-zA-Z][a-zA-Z0-9_]{4,31}$/.test(username)) {
+      this.app.showToast('Имя пользователя: 5–32 символа, латиница, цифры и подчёркивание.', 'error');
+      return;
+    }
+    let birthday: Api.TypeBirthday | undefined;
+    if (birth) {
+      const parts = /^(?:(\d{4})-)?(\d{2})-(\d{2})$/.exec(birth);
+      if (!parts) {
+        this.app.showToast('Укажите дату в формате ГГГГ-ММ-ДД или ММ-ДД.', 'error');
+        return;
+      }
+      const year = parts[1] ? Number(parts[1]) : undefined;
+      const month = Number(parts[2]);
+      const day = Number(parts[3]);
+      const date = new Date(Date.UTC(year ?? 2000, month - 1, day));
+      if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day || (year && (year < 1900 || year > new Date().getFullYear()))) {
+        this.app.showToast('Проверьте дату рождения.', 'error');
+        return;
+      }
+      birthday = new Api.Birthday({ day, month, year });
+    }
+    try {
+      const currentUsername = this.me?.username ?? '';
+      if (username && username !== currentUsername) {
+        const available = await this.client.invoke(new Api.account.CheckUsername({ username }));
+        if (!available) {
+          this.app.showToast('Это имя пользователя уже занято или недоступно.', 'error');
+          return;
+        }
+      }
+      const changed = await this.client.invoke(new Api.account.UpdateProfile({ firstName, lastName: lastName ?? '', about: about ?? '' }));
+      if (changed instanceof Api.User) this.me = changed;
+      if ((username ?? '') !== (this.me?.username ?? '')) {
+        const changedUsername = await this.client.invoke(new Api.account.UpdateUsername({ username: username ?? '' }));
+        if (changedUsername instanceof Api.User) this.me = changedUsername;
+      }
+      await this.client.invoke(new Api.account.UpdateBirthday({ birthday }));
+      const profile = this.me;
+      editor.close();
+      profileModal.close();
+      await this.loadMe();
+      if (profile) this.accountLabel.textContent = entityTitle(profile);
+      void this.reloadDialogs();
+      this.app.showToast('Профиль обновлён.', 'success');
+      void this.openAccount();
+    } catch (error) {
+      this.app.showToast(friendlyError(error), 'error');
+    }
+  }
+
+  private async uploadProfilePhoto(file: File, profileModal: Modal): Promise<void> {
+    if (!file.type.startsWith('image/')) {
+      this.app.showToast('Выберите изображение.', 'error');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      this.app.showToast('Фото должно быть меньше 10 МБ.', 'error');
+      return;
+    }
+    try {
+      const uploaded = await this.client.uploadFile({ file, workers: 1 });
+      await this.client.invoke(new Api.photos.UploadProfilePhoto({ file: uploaded }));
+      invalidateOwnProfileAvatar();
+      profileModal.close();
+      this.app.showToast('Фото профиля обновлено.', 'success');
+      await this.loadMe();
+      void this.openAccount();
+    } catch (error) {
+      this.app.showToast(friendlyError(error), 'error');
+    }
   }
 
   // --------------------------------------------------------------- realtime

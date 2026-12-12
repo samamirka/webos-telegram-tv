@@ -40,12 +40,12 @@ ares-install --device tv com.your.ipk
 ```
 
 `ares-package` создаёт `.ipk` в текущей папке. Имя файла вида
-`ru.local.webos.telegramtv_1.0.0_all.ipk`.
+`ru.local.webos.telegramtv_1.0.4_all.ipk`.
 
 Установка и запуск:
 
 ```bash
-ares-install --device tv ru.local.webos.telegramtv_1.0.0_all.ipk
+ares-install --device tv ru.local.webos.telegramtv_1.0.4_all.ipk
 ares-launch --device tv ru.local.webos.telegramtv
 ```
 

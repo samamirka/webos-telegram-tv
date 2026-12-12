@@ -1,7 +1,7 @@
 {
   "name": "webos-telegram-tv",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.4",
   "description": "Autonomous Telegram client for LG webOS TVs (10-foot UI, remote control, MTProto)",
   "type": "module",
   "scripts": {
